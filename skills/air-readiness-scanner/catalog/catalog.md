@@ -1,8 +1,8 @@
 # Server to Relativity aiR compatibility catalog
 
-Generated 2026-11-24 from Relativity's public documentation. Used by the `air-readiness-scanner` skill as its rule set. Do not edit by hand; changes come from the maintainers' export.
+Generated 2026-11-30 from Relativity's public documentation. Used by the `air-readiness-scanner` skill as its rule set. Do not edit by hand; changes come from the maintainers' export.
 
-39 entries with code signatures, 1 planning items with nothing to scan for.
+40 entries with code signatures, 1 planning items with nothing to scan for.
 
 | ID | Title | Status | Use instead |
 | --- | --- | --- | --- |
@@ -45,6 +45,7 @@ Generated 2026-11-24 from Relativity's public documentation. Used by the `air-re
 | API-020 | Object Manager request rate limits and data egress limits | Restricted in aiR | Pace with RateLimit headers, retry on Retry-After, send X-Kepler-Referrer, use Export Service API for bulk text |
 | DATA-007 | Audit and login data read straight from SQL | Replaced in aiR | Audit API (relativity-audit/v1) |
 | API-021 | ARM API V1, Relativity.ARM.SDK, and unversioned ARM URLs | Replaced in aiR | ARM REST API V3 |
+| API-022 | ARM bak-less archives and the ExistingTargetDatabase restore field | Removed in aiR | Create archives that include the database backup (.bak) and restore them without ExistingTargetDatabase |
 | UI-001 | Classic Viewer extensions | Replaced in aiR | Review Interface extension (Review API) |
 
 ## Details
@@ -501,6 +502,18 @@ ARM REST API V3 is the version to build against in aiR, and Relativity publishes
 
 **Documentation:**
 - [ARM API V3 migration guide](https://platform.relativity.com/RelativityaiR/Content/BD_ARM/ARM_API_V3_migration_guide.htm) (Relativity aiR)
+
+### API-022: ARM bak-less archives and the ExistingTargetDatabase restore field
+
+**Removed in aiR.** Server versions: all.
+
+ARM is removing support for archives created without the workspace database backup (.bak) on February 18, 2027, and with it the ExistingTargetDatabase field on the ARM REST API v3 restore job request. If your integration creates or restores archives without a database backup, update it to use archives that include the backup.
+
+**Use instead:** Create archives that include the database backup (.bak) and restore them without ExistingTargetDatabase
+
+**Documentation:**
+- [Release notes](https://platform.relativity.com/RelativityaiR/Content/What_s_new/Release_notes.htm) (Relativity aiR)
+- [ARMapidoc v3](https://platform.relativity.com/RelativityaiR/Content/OASFiles/ARMapidoc_v3.json) (Relativity aiR)
 
 ### UI-001: Classic Viewer extensions
 
