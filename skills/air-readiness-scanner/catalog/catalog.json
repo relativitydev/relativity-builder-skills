@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated": "2026-11-24",
+  "generated": "2026-11-30",
   "about": "Customer-safe Server to Relativity aiR compatibility catalog. Every entry stands on Relativity's public documentation.",
   "entries": [
     {
@@ -1589,6 +1589,34 @@
         {
           "kind": "package",
           "pattern": "^Relativity\\.ARM\\.SDK$"
+        }
+      ]
+    },
+    {
+      "id": "API-022",
+      "title": "ARM bak-less archives and the ExistingTargetDatabase restore field",
+      "category": "apis-sdk",
+      "server_versions": "all",
+      "status": "removed",
+      "status_label": "Removed in aiR",
+      "replacement": "Create archives that include the database backup (.bak) and restore them without ExistingTargetDatabase",
+      "customer_wording": "ARM is removing support for archives created without the workspace database backup (.bak) on February 18, 2027, and with it the ExistingTargetDatabase field on the ARM REST API v3 restore job request. If your integration creates or restores archives without a database backup, update it to use archives that include the backup.",
+      "docs": [
+        {
+          "url": "https://platform.relativity.com/RelativityaiR/Content/What_s_new/Release_notes.htm",
+          "title": "Release notes",
+          "edition": "Relativity aiR"
+        },
+        {
+          "url": "https://platform.relativity.com/RelativityaiR/Content/OASFiles/ARMapidoc_v3.json",
+          "title": "ARMapidoc v3",
+          "edition": "Relativity aiR"
+        }
+      ],
+      "detection": [
+        {
+          "kind": "config",
+          "pattern": "(?i)\\bExistingTargetDatabase\\b"
         }
       ]
     }
