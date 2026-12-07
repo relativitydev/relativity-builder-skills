@@ -1,8 +1,8 @@
 # Server to Relativity aiR compatibility catalog
 
-Generated 2026-11-30 from Relativity's public documentation. Used by the `air-readiness-scanner` skill as its rule set. Do not edit by hand; changes come from the maintainers' export.
+Generated 2026-12-07 from Relativity's public documentation. Used by the `air-readiness-scanner` skill as its rule set. Do not edit by hand; changes come from the maintainers' export.
 
-40 entries with code signatures, 1 planning items with nothing to scan for.
+41 entries with code signatures, 1 planning items with nothing to scan for.
 
 | ID | Title | Status | Use instead |
 | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ Generated 2026-11-30 from Relativity's public documentation. Used by the `air-re
 | TEST-001 | Relativity Testing Framework (RTF) | Removed in aiR | Call the Relativity APIs directly from tests |
 | IMP-001 | Legacy Import API (WinEDDS / DataExchange based) | Replaced in aiR | Import Service API (REST) / Relativity.Import.SDK; Export Service API for exports |
 | XFER-001 | Legacy Transfer API (TAPI, Relativity.Transfer.Client) and old Transfer SDK versions | Replaced in aiR | Relativity.Transfer.SDK (current version) |
+| AUTH-001 | Username and password (Basic) authentication for API clients | Removed in aiR | OAuth2 client credentials with BearerTokenCredentials |
 | AUTH-002 | Legacy permissions API writes and SQL writes to permission tables | Restricted in aiR | Access Control API / Next-Gen permissions API |
 | PAGE-001 | Server-side custom pages (ASP.NET Web Forms and MVC) | Works differently in aiR | Same page, refactored to the migration checklist; or a static HTML/JS page calling REST APIs |
 | EH-001 | Classic Forms customizations under Relativity Forms | Works differently in aiR | Relativity Forms API (JavaScript pipelines via ScriptFileNames) |
@@ -315,6 +316,20 @@ The old Transfer API (Relativity.Transfer.Client with the Aspera and fileshare c
 **Documentation:**
 - [Release notes](https://platform.relativity.com/RelativityaiR/Content/What_s_new/Release_notes.htm) (Relativity aiR)
 - [SDK API Comparison](https://platform.relativity.com/Server2026/Content/Relativity_Platform/SDK_API_Comparison.htm) (Server 2026)
+
+### AUTH-001: Username and password (Basic) authentication for API clients
+
+**Removed in aiR.** Server versions: all.
+
+Relativity has announced that username and password (Basic) authentication is being retired across the entire Relativity API surface. It will be removed in phases during March 2027, based on usage, starting with Sandbox and ending with Production. After that, OAuth2 bearer tokens are the only supported way to call Relativity APIs, and integrations that still sign in with a username and password will stop working until they are updated. Move any app, script, or integration to an OAuth2 client with BearerTokenCredentials now, and store the client secret when you create it, since it is only shown once. To find and convert Basic authentication usage, use the open source basic-auth-analysis-tool and its migration docs.
+
+**Use instead:** OAuth2 client credentials with BearerTokenCredentials
+
+**Documentation:**
+- [Proxies and authentication](https://platform.relativity.com/RelativityaiR/Content/Kepler_framework/Proxies_and_authentication.htm) (Relativity aiR)
+- [Release notes](https://platform.relativity.com/RelativityaiR/Content/What_s_new/Release_notes.htm) (Relativity aiR)
+- [Release notes](https://platform.relativity.com/RelativityaiR/Content/What_s_new/Release_notes.htm) (Relativity aiR)
+- [basic auth analysis tool](https://github.com/relativitydev/basic-auth-analysis-tool) (Relativity)
 
 ### AUTH-002: Legacy permissions API writes and SQL writes to permission tables
 
