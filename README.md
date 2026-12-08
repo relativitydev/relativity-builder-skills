@@ -18,6 +18,7 @@ one directly with the command shown. Each skill's folder has its own README with
 | Run code when something is saved, deleted, or opened, or when an app is installed | [event-handler-builder](skills/event-handler-builder/README.md) | `/relativity-builder-skills:event-handler-builder` |
 | Add my own REST endpoint to Relativity | [kepler-service-builder](skills/kepler-service-builder/README.md) | `/relativity-builder-skills:kepler-service-builder` |
 | Build a custom page (HTML and JavaScript) and add it as a tab | [javascript-custom-page-builder](skills/javascript-custom-page-builder/README.md) | `/relativity-builder-skills:javascript-custom-page-builder` |
+| Upload or download files to and from a Relativity aiR fileshare with the Transfer SDK | [transfer-sdk-builder](skills/transfer-sdk-builder/README.md) | `/relativity-builder-skills:transfer-sdk-builder` |
 
 ### Examples of what to ask
 
@@ -27,11 +28,13 @@ one directly with the command shown. Each skill's folder has its own README with
 - "I need a pre-save event handler that blocks saves when a field is empty."
 - "Scaffold a Kepler service with one GET and one POST endpoint."
 - "Help me build my first custom page."
+- "Create a Transfer SDK app that uploads a folder to StructuredData using OAuth2."
 
 ### Good to know
 
 - **The builder skills create the code, but you deploy it.** They produce compiling projects (or a
-  zip, for custom pages) and walk you through uploading them in Relativity.
+  zip, for custom pages) and walk you through uploading them in Relativity, or, for the Transfer SDK,
+  running the tool against your instance.
 - **They target Relativity aiR**, the cloud platform, not Relativity Server.
 - **Treat generated output as a starting point.** Test it in a non-production environment first.
 
