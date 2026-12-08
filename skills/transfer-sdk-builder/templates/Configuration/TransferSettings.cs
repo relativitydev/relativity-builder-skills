@@ -59,7 +59,7 @@ namespace MyCompany.MyApp.TransferTool.Configuration
 
         /// <summary>
         /// Returns a warning when a remote path does not sit under one of the Staging Area folders.
-        /// The server rejects such paths with a "Staging governance violation" error. The folder is
+        /// The server rejects such paths with "Staging area 'X' is not approved for use as destination/source." The folder is
         /// looked for after RELATIVITY_FILESHARE_ROOT when the path is under it, otherwise after the
         /// \\server\share part of the path.
         /// </summary>

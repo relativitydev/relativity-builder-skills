@@ -189,10 +189,13 @@ Exit codes: 0 success, 2 finished but some files failed or were skipped (other t
                         return "Getting a new token failed during the transfer; the inner message says why.";
                     case UnauthorizedException _:
                         return "Relativity or Azure rejected the request (usually 401). Check the OAuth2 client, and that its Context User is active.";
-                    case BackendServiceException b when b.StatusCode == HttpStatusCode.Forbidden || b.Message.Contains("Staging governance"):
-                        return "The OAuth2 client's user lacks permission, or the path is outside ARM, StructuredData, ProcessingSource or TenantVM. " +
-                               "Staging Explorer context needs 'Access RelativityOne Staging Explorer'; workspace context needs 'Allow Import' and 'Allow Export'. " +
-                               "Also check the fileshare root has no \\Files suffix and remote paths have no leading backslash after it.";
+                    case BackendServiceException b when b.Message.Contains("is not approved for use"):
+                        // "Staging area 'X' is not approved for use as destination/source." X is the first folder after the share.
+                        return "The remote path is outside the Staging Area. The first folder after the fileshare root must be ARM, StructuredData, " +
+                               "ProcessingSource or TenantVM. If the server named 'Files', take \\Files out of the path or RELATIVITY_FILESHARE_ROOT.";
+                    case BackendServiceException b when b.StatusCode == HttpStatusCode.Forbidden:
+                        return "The OAuth2 client's user lacks permission. Staging Explorer context needs 'Access RelativityOne Staging Explorer'; " +
+                               "workspace context needs 'Allow Import' and 'Allow Export' in that workspace.";
                     case BackendServiceException b when b.StatusCode == HttpStatusCode.UnsupportedMediaType:
                         return "RELATIVITY_INSTANCE_URL is probably wrong: use the scheme and host only, with no /Relativity suffix.";
                     case InvalidPathException _:

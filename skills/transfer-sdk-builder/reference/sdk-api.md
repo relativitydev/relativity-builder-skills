@@ -205,13 +205,14 @@ log the whole `InnerException` chain.
 |---|---|
 | `UnauthorizedException` | Relativity or Azure rejected the request, usually HTTP 401 |
 | `FailedToAcquireCredentialsException` | Your `IRelativityAuthenticationProvider` threw; see the inner exception |
-| `BackendServiceException` | A Relativity service returned an error; check `StatusCode` (403 = permissions, path outside the Staging Area, or a wrong fileshare path) |
+| `BackendServiceException` | A Relativity service returned an error; check `StatusCode` and `Message`. A path outside the Staging Area gives "Staging area '<folder>' is not approved for use as destination/source."; 403 otherwise usually means a missing permission |
 | `InvalidPathException` | A path is malformed or not absolute |
 | `RegisterTransferException` | Registering a job with the given ID and path failed |
 | `TransferJobDoesNotExistException` | No transfer job exists with the given ID |
 | `TransferJobTimeoutException` | The job did not start within the expected time |
 | `TransferJobInternalErrorException` | The job failed on the server and could not be retried |
 | `ItemFailedException`, `ItemSkippedException` | Per item, reported through the progress handler, with a `TransferJobErrorCode` (PathContainsNotSupportedCharacters, PathAlreadyExists, PathDoesNotExist, PathTransferFailed) |
+| `Relativity.TransferApi.Interfaces.Exceptions.FileSkippedException` | Not in the SDK's docs, but what `OnSkippedItem` receives against Relativity aiR for a file that already exists ("The file was skipped.", no error code). The job then ends `TransferJobCompletedWithWarnings` |
 
 ## Known build and runtime quirks
 

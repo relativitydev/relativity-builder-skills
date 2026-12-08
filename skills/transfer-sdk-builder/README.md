@@ -35,9 +35,10 @@ OAuth2 client and running a first small transfer against your instance.
 - Secrets checked into `appsettings.json`
 - Obsolete members from older samples (`OverwritePolicy`, `StepProgress.Name`), retired SDK versions, and
   a vulnerable transitive Newtonsoft.Json
-- "Staging governance violation", `Forbidden` and "Unsupported Media Type" errors from a wrong path,
+- "Staging area is not approved", `Forbidden` and "Unsupported Media Type" errors from a wrong path,
   missing permission or instance URL with `/Relativity` on the end
-- Treating a "completed" job as a success when some files failed or were skipped
+- Treating a "completed" job as a success when some files failed, or a nightly run as a failure because
+  files it already sent were skipped
 
 ## Using it
 

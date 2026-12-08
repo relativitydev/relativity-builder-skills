@@ -110,8 +110,9 @@ Keep these rules in anything you generate:
   template accepts full UNC paths, or paths relative to `RELATIVITY_FILESHARE_ROOT`, and refuses a root
   that ends in `\Files`.
 - **Staging Area governance:** you can only read and write under `ARM`, `StructuredData`,
-  `ProcessingSource` and `TenantVM` at the fileshare root. Anything else fails with a "Staging governance
-  violation" error.
+  `ProcessingSource` and `TenantVM` at the fileshare root. Anything else, including a path through
+  `\Files`, fails before any file moves with `BackendServiceException: Staging area '<folder>' is not
+  approved for use as destination/source.`, where `<folder>` is the first folder after the share.
 - **Local paths must be absolute.** The template converts relative ones against the current directory,
   which for a scheduled task is usually not the folder the user expects, so pass absolute paths there.
   Use `DirectoryPath` for folders and `FilePath` for files.
@@ -140,9 +141,13 @@ Keep these rules in anything you generate:
   only record, and `TransferItemState.Exception` holds the reason. Keep callbacks fast.
 - **Results:** check `result.State` with `is TransferJobCompleted`, `TransferJobCompletedWithWarnings`,
   `TransferJobFailed`, `TransferJobCancelled`, and check `TotalFilesFailed` and `TotalFilesSkipped`. A
-  "completed" job can still have failed files. Print `result.CorrelationId`: it is the job ID. The
-  template tells skips apart by `ItemSkippedException.ErrorCode`: `PathAlreadyExists` is the expected
-  skip when overwriting is off and does not change the exit code; any other skip does.
+  "completed" job can still have failed files. Print `result.CorrelationId`: it is the job ID.
+- **Files that already exist:** against Relativity aiR, each one reaches `OnSkippedItem` as
+  `Relativity.TransferApi.Interfaces.Exceptions.FileSkippedException` ("The file was skipped.", no error
+  code), and the job ends `TransferJobCompletedWithWarnings`, not `TransferJobCompleted`. The SDK's own
+  `ItemSkippedException` with `TransferJobErrorCode.PathAlreadyExists` is the documented form. The template
+  treats both as the expected skip, and treats `CompletedWithWarnings` as success when nothing failed and
+  every skip was one of these. Any other skip changes the exit code.
 - **Cancellation:** the method's `CancellationToken` stops the SDK on this machine. For cloud and aiR-to-aiR
   transfers, `JobCancellationToken` in the options cancels the job on the server.
 
@@ -199,17 +204,18 @@ innermost useful message:
   regenerated. Copy it again from the OAuth2 Client tab.
 - **`UnauthorizedException`:** Relativity or Azure rejected the token. Check the OAuth2 client is enabled and
   its Context User is active.
+- **"Staging area '<folder>' is not approved for use as destination/source.":** the first folder after
+  the share is not `ARM`, `StructuredData`, `ProcessingSource` or `TenantVM`. If it names `Files`, take
+  `\Files` out of the path or the fileshare root.
 - **`BackendServiceException: Forbidden`:** the Context User lacks the permission for the chosen context
-  (Step 4), the fileshare root still has `\Files` on the end, or the path after the root starts with a
-  backslash.
-- **"Staging governance violation":** the path is not under `ARM`, `StructuredData`, `ProcessingSource`
-  or `TenantVM`.
+  (Step 4).
 - **`BackendServiceException: Unsupported Media Type`:** `RELATIVITY_INSTANCE_URL` has a path such as
   `/Relativity`. Use the scheme and host only.
 - **"The remote name could not be resolved" or "No such host is known":** wrong instance URL, or DNS or a
   proxy is blocking it. Only outbound HTTPS on port 443 is needed.
 - **`InvalidPathException`:** doubled or trailing slashes, unsupported characters, or a relative path.
-- **Files skipped:** they already exist at the destination. Use `--overwrite` or a custom overwrite policy.
+- **Files skipped ("The file was skipped."):** they already exist at the destination. Use `--overwrite` or
+  a custom overwrite policy.
 - **`ArgumentOutOfRangeException` on options:** `MaxHttpConnections` was set to 0 or above
   `ProcessorCount * 8`. Leave it unset unless you need to limit connections.
 - **`ReflectionTypeLoadException` mentioning `Relativity.Transfer.Engine`:** something scanned the SDK's

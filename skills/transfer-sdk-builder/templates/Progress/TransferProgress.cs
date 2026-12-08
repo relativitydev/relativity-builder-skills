@@ -7,6 +7,8 @@ using Relativity.Transfer.SDK.Core.ProgressReporting;
 using Relativity.Transfer.SDK.Interfaces.Exceptions;
 using Relativity.Transfer.SDK.Interfaces.ProgressReporting;
 using Relativity.Transfer.SDK.Interfaces.ProgressReporting.JobStates;
+// Import just this type: the transfer engine's exception namespace is not needed otherwise.
+using FileSkippedException = Relativity.TransferApi.Interfaces.Exceptions.FileSkippedException;
 
 namespace MyCompany.MyApp.TransferTool.Progress
 {
@@ -87,7 +89,14 @@ namespace MyCompany.MyApp.TransferTool.Progress
         {
             bool finished = result.State is TransferJobCompleted || result.State is TransferJobCompletedWithWarnings;
             // Files skipped because they already exist at the destination do not count against a clean run.
-            bool clean = result.State is TransferJobCompleted && result.TotalFilesFailed == 0 && Interlocked.Read(ref _otherSkips) == 0;
+            // The SDK ends such a job as CompletedWithWarnings, so that state is clean too when nothing failed
+            // and every skip the job counted was one of those.
+            long alreadyExisted = Interlocked.Read(ref _alreadyExisted);
+            bool clean = finished &&
+                result.TotalFilesFailed == 0 &&
+                (result.TotalEmptyDirectoriesFailed ?? 0) == 0 &&
+                Interlocked.Read(ref _otherSkips) == 0 &&
+                result.TotalFilesSkipped <= alreadyExisted;
             int exitCode = clean ? ExitSuccess : finished ? ExitFinishedWithProblems : ExitFailed;
 
             string summary = string.Join(Environment.NewLine, new[]
@@ -96,7 +105,7 @@ namespace MyCompany.MyApp.TransferTool.Progress
                 $"  Job ID:            {result.CorrelationId}",
                 $"  Files transferred: {result.TotalFilesTransferred}",
                 $"  Files failed:      {result.TotalFilesFailed}",
-                $"  Files skipped:     {result.TotalFilesSkipped} ({Interlocked.Read(ref _alreadyExisted)} already existed)",
+                $"  Files skipped:     {result.TotalFilesSkipped} ({alreadyExisted} already existed)",
                 $"  Empty folders:     {result.TotalEmptyDirectoriesTransferred ?? 0} transferred, {result.TotalEmptyDirectoriesFailed ?? 0} failed",
                 $"  Bytes:             {result.TotalBytes:N0}",
                 $"  Elapsed:           {result.Elapsed:hh\\:mm\\:ss}",
@@ -104,7 +113,7 @@ namespace MyCompany.MyApp.TransferTool.Progress
             }.Where(x => x != null));
 
             Write(clean ? ConsoleColor.Green : finished ? ConsoleColor.Yellow : ConsoleColor.Red, Environment.NewLine + summary, toLog: true);
-            if (Interlocked.Read(ref _alreadyExisted) > 0)
+            if (alreadyExisted > 0)
             {
                 Write(ConsoleColor.Yellow, "Files that already exist at the destination are skipped unless you pass --overwrite.", toLog: false);
             }
@@ -116,16 +125,25 @@ namespace MyCompany.MyApp.TransferTool.Progress
         {
             // A file that already exists at the destination is the expected skip when overwriting is off.
             // Count it separately so a recurring run that re-sends old files does not look like a failure.
-            if (item.Exception is ItemSkippedException skipped && skipped.ErrorCode == TransferJobErrorCode.PathAlreadyExists)
+            if (IsAlreadyExists(item.Exception))
             {
                 Interlocked.Increment(ref _alreadyExisted);
+                Write(ConsoleColor.Yellow, $"SKIPPED {item.Source} -> {item.Destination}: already exists at the destination", toLog: true);
             }
             else
             {
                 Interlocked.Increment(ref _otherSkips);
+                Write(ConsoleColor.Yellow, $"SKIPPED {item.Source} -> {item.Destination}: {Describe(item.Exception)}", toLog: true);
             }
+        }
 
-            Write(ConsoleColor.Yellow, $"SKIPPED {item.Source} -> {item.Destination}: {Describe(item.Exception)}", toLog: true);
+        private static bool IsAlreadyExists(Exception ex)
+        {
+            // Against Relativity aiR, a file that already exists comes back as the transfer engine's
+            // FileSkippedException ("The file was skipped.", no error code). The SDK's own ItemSkippedException
+            // carries PathAlreadyExists instead. Treat both as "already exists".
+            return ex is FileSkippedException ||
+                   (ex is ItemSkippedException skipped && skipped.ErrorCode == TransferJobErrorCode.PathAlreadyExists);
         }
 
         private void PrintStatistics(TransferJobStatistics s)
