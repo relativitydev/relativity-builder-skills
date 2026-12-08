@@ -1,6 +1,6 @@
 ---
 name: transfer-sdk-builder
-description: Use when someone wants to create, scaffold, update, or troubleshoot a .NET project that uploads or downloads files to or from Relativity aiR fileshares with the Relativity Transfer SDK (the Relativity.Transfer.SDK NuGet package), including Staging Area uploads (StructuredData, ProcessingSource, ARM, TenantVM), downloads, uploading a list of files, job-based transfers, Azure storage cloud uploads, aiR-to-aiR transfers with reference tokens, throughput checks, or modernizing code copied from the older relativity-transfer-sdk-samples. Produces a compiling console app that authenticates with an OAuth2 Client Credentials bearer token, never Basic auth or a password.
+description: Use when someone wants to create, update or troubleshoot a .NET project that moves files to or from Relativity aiR fileshares with the Relativity Transfer SDK (Relativity.Transfer.SDK NuGet package): Staging Area uploads and downloads (StructuredData, ProcessingSource, ARM, TenantVM), file lists, job-based transfers, Azure cloud uploads, aiR-to-aiR transfers, throughput checks, or modernizing code from the older relativity-transfer-sdk-samples. Produces a compiling console app that authenticates with an OAuth2 Client Credentials bearer token, never Basic auth.
 ---
 
 # Relativity aiR Transfer SDK Builder
@@ -107,13 +107,18 @@ Keep these rules in anything you generate:
 - **Remote paths are UNC paths** on the Relativity aiR fileshare, for example
   `\\files.t001.ctus000001.r1.kcura.com\T001\StructuredData\Imports`. The fileshare root is on the
   **Servers** tab (filter by type Fileshare): take its UNC path **without** the trailing `\Files\`. The
-  template accepts full UNC paths, or paths relative to `RELATIVITY_FILESHARE_ROOT`.
+  template accepts full UNC paths, or paths relative to `RELATIVITY_FILESHARE_ROOT`, and refuses a root
+  that ends in `\Files`.
 - **Staging Area governance:** you can only read and write under `ARM`, `StructuredData`,
   `ProcessingSource` and `TenantVM` at the fileshare root. Anything else fails with a "Staging governance
   violation" error.
 - **Local paths must be absolute.** The template converts relative ones against the current directory,
   which for a scheduled task is usually not the folder the user expects, so pass absolute paths there.
   Use `DirectoryPath` for folders and `FilePath` for files.
+- **Item lists:** each `TransferEntity` pairs an absolute local `Source` with a `RelativeDestination` that
+  includes the file name (`Custodian1\mail.pst`) and is joined to the destination directory. The
+  template's `upload-items` resolves relative local paths in the list against the list file's folder and
+  checks every line before it starts.
 - **Permissions:** `WithStagingExplorerContext()` needs the instance permission **Access RelativityOne
   Staging Explorer**. `WithWorkspaceContext(id)` needs **Allow Import** and **Allow Export** in that workspace.
 - **Downloads:** the local destination is a directory; the template creates it if it is missing.
@@ -153,7 +158,7 @@ Code from Relativity's older samples, blog posts or memory often has these probl
 | `OverwritePolicy = true/false` | `CustomOverwritePolicy` (`AlwaysOverwritePathPolicy`, `NeverOverwritePathPolicy`, or your own) |
 | `StepProgress.Name` | `StepProgress.StepType` (and `StepType.Synchronization` is deprecated) |
 | `TransferClientBuilder.Instance` | `TransferClientBuilder.FullPathWorkflow` |
-| SDK versions earlier than the latest on nuget.org | The latest version (older ones were retired July 1, 2026) |
+| SDK versions earlier than the latest on nuget.org | The latest version (Step 2) |
 | `net6.0` target | `net10.0` (or `net8.0`; .NET 6 is out of support) |
 | Transitive Newtonsoft.Json 10.0.2 | Pin `Newtonsoft.Json` 13.0.3 |
 | Scanning all loaded assemblies with `GetTypes()` | Scan only your own assemblies (the SDK's Azure assembly references one the package doesn't ship) |
@@ -165,22 +170,25 @@ exceptions.
 
 ## Step 7: Run it (the user does this)
 
-1. Set the environment variables in their own terminal (PowerShell shown):
+1. Set the environment variables in their own terminal (PowerShell shown). The secret is read with a
+   hidden prompt so it does not end up in the shell's history:
    ```powershell
    $env:RELATIVITY_INSTANCE_URL = "https://yourtenant.relativity.one"
    $env:RELATIVITY_CLIENT_ID = "<client id>"
-   $env:RELATIVITY_CLIENT_SECRET = "<client secret>"
+   $env:RELATIVITY_CLIENT_SECRET = [System.Net.NetworkCredential]::new("", (Read-Host "Client secret" -AsSecureString)).Password
    $env:RELATIVITY_FILESHARE_ROOT = "\\files.t001.ctus000001.r1.kcura.com\T001"
    ```
 2. Start with a small test folder: `dotnet run -c Release -- upload-directory C:\Temp\TransferTest StructuredData\Imports`
 3. Check the result in Relativity's Staging Explorer, then try a download of the same folder.
-4. Exit codes: 0 completed with no failed files (files that already existed may have been skipped), 2
-   finished but some files failed or were skipped for another reason, 1 failed, cancelled, or could not start.
+4. Exit codes (this is the reference; the template and `scenarios.md` refer to it):
+   - **0**: the job completed with no failed files. Files skipped because they already existed are fine.
+   - **2**: the job finished, but some files failed or were skipped for another reason.
+   - **1**: the job failed, was cancelled, or could not start.
 
 **Unattended runs** (Task Scheduler, cron, a pipeline): see `reference/scenarios.md` section 9. In short:
 pass absolute local paths (a scheduled task's working directory is not the user's), use `--log-file` and
-`--quiet`, store the credentials where the task's account can read them but never on its command line,
-and choose an overwrite strategy for files that already exist.
+`--quiet`, load the secret from a secret store at run time (never the task's command line), and choose an
+overwrite strategy for files that already exist.
 
 ## Troubleshooting
 

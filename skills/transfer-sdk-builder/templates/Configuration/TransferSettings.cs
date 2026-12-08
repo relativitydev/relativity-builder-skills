@@ -30,7 +30,7 @@ namespace MyCompany.MyApp.TransferTool.Configuration
                 Scope = Optional("RELATIVITY_OAUTH_SCOPE") ?? "SystemUserInfo",
                 // Identifies your integration on each transfer job. Any stable, descriptive string.
                 ClientName = Optional("TRANSFER_CLIENT_NAME") ?? "MyCompany.MyApp.TransferTool",
-                FileshareRoot = Optional("RELATIVITY_FILESHARE_ROOT")?.TrimEnd('\\'),
+                FileshareRoot = ParseFileshareRoot(Optional("RELATIVITY_FILESHARE_ROOT")),
             };
         }
 
@@ -59,20 +59,53 @@ namespace MyCompany.MyApp.TransferTool.Configuration
 
         /// <summary>
         /// Returns a warning when a remote path does not sit under one of the Staging Area folders.
-        /// The server rejects such paths with a "Staging governance violation" error.
+        /// The server rejects such paths with a "Staging governance violation" error. The folder is
+        /// looked for after RELATIVITY_FILESHARE_ROOT when the path is under it, otherwise after the
+        /// \\server\share part of the path.
         /// </summary>
         public string CheckStagingArea(string uncPath)
         {
-            if (string.IsNullOrEmpty(FileshareRoot) ||
-                !uncPath.StartsWith(FileshareRoot + "\\", StringComparison.OrdinalIgnoreCase))
+            string afterRoot;
+            if (!string.IsNullOrEmpty(FileshareRoot) && uncPath.StartsWith(FileshareRoot + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                afterRoot = uncPath.Substring(FileshareRoot.Length + 1);
+            }
+            else
+            {
+                // \\server\share\folder...: split gives "", "", server, share, folder...
+                string[] segments = uncPath.Split('\\');
+                afterRoot = segments.Length > 4 ? string.Join("\\", segments.Skip(4)) : string.Empty;
+            }
+
+            string firstFolder = afterRoot.Split('\\')[0];
+            return StagingAreaFolders.Any(f => string.Equals(f, firstFolder, StringComparison.OrdinalIgnoreCase))
+                ? null
+                : $"'{uncPath}' is not under {string.Join(", ", StagingAreaFolders)}. Relativity aiR only allows transfers in those Staging Area folders.";
+        }
+
+        private static string ParseFileshareRoot(string value)
+        {
+            if (value == null)
             {
                 return null;
             }
 
-            string firstFolder = uncPath.Substring(FileshareRoot.Length + 1).Split('\\')[0];
-            return StagingAreaFolders.Any(f => string.Equals(f, firstFolder, StringComparison.OrdinalIgnoreCase))
-                ? null
-                : $"'{uncPath}' is not under {string.Join(", ", StagingAreaFolders)}. Relativity aiR only allows transfers in those Staging Area folders.";
+            string root = value.Replace('/', '\\').TrimEnd('\\');
+            if (!root.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"RELATIVITY_FILESHARE_ROOT must be a UNC path such as \\\\files.example.relativity.one\\T001, not '{value}'.");
+            }
+
+            // The Servers tab shows the fileshare with \Files on the end, but the Staging Area folders sit
+            // beside Files, not inside it, so a root ending in \Files puts every path outside the Staging Area.
+            if (root.EndsWith(@"\Files", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"RELATIVITY_FILESHARE_ROOT ends with \\Files. Remove it: use {root.Substring(0, root.Length - 6)}");
+            }
+
+            return root;
         }
 
         private static Uri ParseInstanceUrl(string value)

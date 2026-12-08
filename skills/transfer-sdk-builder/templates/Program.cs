@@ -26,13 +26,19 @@ namespace MyCompany.MyApp.TransferTool
         private const string Usage = @"Usage:
   upload-directory   <local directory> <remote directory>
   upload-file        <local file>      <remote directory>
-  upload-items       <list file>       <remote directory>   (each line: local path;relative destination path)
+  upload-items       <list file>       <remote directory>
   download-directory <remote directory> <local directory>
   download-file      <remote file>      <local directory>
 
 Remote paths are UNC paths such as \\files.example.relativity.one\T001\StructuredData\Imports,
 or paths relative to RELATIVITY_FILESHARE_ROOT such as StructuredData\Imports.
 Pass absolute local paths when the tool runs from a scheduler: its working directory may not be yours.
+
+upload-items list file: one file per line, as <local file>;<destination path>, for example
+  C:\Data\Custodian1\mail.pst;Custodian1\mail.pst
+The destination path includes the file name and is relative to <remote directory>. A relative local
+path is resolved against the list file's folder. Neither path can contain ';'. Every line is checked
+before the transfer starts.
 
 Options:
   --overwrite        replace files that already exist at the destination (default: skip them)
@@ -42,9 +48,8 @@ Options:
   --quiet            leave out the periodic progress lines
   --verbose          list every transferred file and print stack traces
 
-Exit codes: 0 completed with no failed files (files that already existed may be skipped),
-            2 finished but some files failed or were skipped for another reason,
-            1 the transfer failed, was cancelled, or could not start.";
+Exit codes: 0 success, 2 finished but some files failed or were skipped (other than already existing),
+            1 failed, cancelled or did not start.";
 
         private static async Task<int> Main(string[] args)
         {
@@ -84,13 +89,21 @@ Exit codes: 0 completed with no failed files (files that already existed may be 
             using (var progress = new TransferProgress(verbose, quiet, logFile))
             using (var cancellation = new CancellationTokenSource())
             {
-                // Ctrl+C stops the transfer on this machine instead of killing the process mid-file.
-                Console.CancelKeyPress += (_, e) =>
+                // The first Ctrl+C stops the transfer on this machine instead of killing the process mid-file.
+                // A second Ctrl+C is not intercepted, so it ends the process if cancelling hangs.
+                int cancelPresses = 0;
+                ConsoleCancelEventHandler onCancel = (_, e) =>
                 {
+                    if (Interlocked.Increment(ref cancelPresses) > 1)
+                    {
+                        return;
+                    }
+
                     e.Cancel = true;
-                    progress.Write(ConsoleColor.Yellow, "Cancelling...", toLog: true);
+                    progress.Write(ConsoleColor.Yellow, "Cancelling... (press Ctrl+C again to force quit)", toLog: true);
                     cancellation.Cancel();
                 };
+                Console.CancelKeyPress += onCancel;
 
                 progress.Write(ConsoleColor.Gray, "Starting: " + string.Join(" ", positional), toLog: true);
                 try
@@ -99,20 +112,25 @@ Exit codes: 0 completed with no failed files (files that already existed may be 
                     using (var authentication = new ClientCredentialsAuthenticationProvider(
                         settings.InstanceUrl, settings.ClientId, settings.ClientSecret, settings.Scope))
                     {
-                        var commands = new TransferCommands(settings, authentication, choices, progress.CreateHandler());
+                        var commands = new TransferCommands(settings, authentication, choices, progress);
                         TransferJobResult result = await RunAsync(commands, positional, cancellation.Token).ConfigureAwait(false);
-                        return result == null ? 1 : progress.PrintResult(result);
+                        return result == null ? TransferProgress.ExitFailed : progress.PrintResult(result);
                     }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
                     progress.Write(ConsoleColor.Red, "Cancelled.", toLog: true);
-                    return 1;
+                    return TransferProgress.ExitFailed;
                 }
                 catch (Exception ex)
                 {
+                    // Any other cancellation (a timeout inside the SDK, for example) lands here with its real message.
                     PrintError(progress, ex, verbose);
-                    return 1;
+                    return TransferProgress.ExitFailed;
+                }
+                finally
+                {
+                    Console.CancelKeyPress -= onCancel;
                 }
             }
         }
@@ -136,7 +154,7 @@ Exit codes: 0 completed with no failed files (files that already existed may be 
         {
             if (message != null) Console.Error.WriteLine(message);
             Console.Error.WriteLine(Usage);
-            return 1;
+            return TransferProgress.ExitFailed;
         }
 
         private static void PrintError(TransferProgress progress, Exception ex, bool verbose)

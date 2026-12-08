@@ -18,11 +18,12 @@ namespace MyCompany.MyApp.TransferTool.Authentication
     {
         private const string TokenPath = "/Relativity/Identity/connect/token";
         private static readonly TimeSpan MaxRefreshMargin = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
         private readonly string _clientId;
         private readonly string _clientSecret;
         private readonly string _scope;
-        private readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        private readonly HttpClient _httpClient = new HttpClient { Timeout = RequestTimeout };
         private readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
 
         private string _accessToken;
@@ -78,6 +79,14 @@ namespace MyCompany.MyApp.TransferTool.Authentication
             {
                 throw new InvalidOperationException(
                     $"Could not reach {tokenUrl}. Check RELATIVITY_INSTANCE_URL and your network or proxy settings.", ex);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // HttpClient reports its own timeout as a TaskCanceledException. Without this, callers
+                // would see a cancellation that nobody asked for.
+                throw new InvalidOperationException(
+                    $"The token request to {tokenUrl} timed out after {RequestTimeout.TotalSeconds:0} seconds. " +
+                    "Check your network or proxy settings, then try again.", ex);
             }
 
             using (response)

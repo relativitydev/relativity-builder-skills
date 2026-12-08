@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MyCompany.MyApp.TransferTool.Configuration;
+using MyCompany.MyApp.TransferTool.Progress;
 using Relativity.Transfer.SDK;
 using Relativity.Transfer.SDK.Interfaces;
 using Relativity.Transfer.SDK.Interfaces.Authentication;
@@ -33,24 +34,26 @@ namespace MyCompany.MyApp.TransferTool.Transfers
     }
 
     /// <summary>
-    /// One method per transfer. Each builds a full path workflow client, sets the options, and
-    /// returns the SDK's result. Every call gets a new job ID; print it, because it identifies the
-    /// transfer job in Relativity.
+    /// One method per transfer. Each checks its local paths, builds a full path workflow client, sets
+    /// the options, and returns the SDK's result. Every call gets a new job ID, written to the console
+    /// and the log file before the transfer starts, because it identifies the transfer job in Relativity.
     /// </summary>
     public sealed class TransferCommands
     {
         private readonly TransferSettings _settings;
         private readonly IRelativityAuthenticationProvider _authentication;
         private readonly TransferChoices _choices;
+        private readonly TransferProgress _output;
         private readonly ITransferProgressHandler _progress;
 
         public TransferCommands(TransferSettings settings, IRelativityAuthenticationProvider authentication,
-            TransferChoices choices, ITransferProgressHandler progress)
+            TransferChoices choices, TransferProgress output)
         {
             _settings = settings;
             _authentication = authentication;
             _choices = choices;
-            _progress = progress;
+            _output = output;
+            _progress = output.CreateHandler();
         }
 
         public async Task<TransferJobResult> UploadDirectoryAsync(string localDirectory, string remoteDirectory, CancellationToken cancellationToken)
@@ -82,18 +85,21 @@ namespace MyCompany.MyApp.TransferTool.Transfers
         }
 
         /// <summary>
-        /// Uploads the files named in a list file. Each line is "local path;relative destination path",
-        /// the same format as Relativity's samples. The list is streamed, so it can be very long.
+        /// Uploads the files named in a list file. Each line is "local file;destination path", the same
+        /// format as Relativity's samples. The destination path includes the file name and is relative to
+        /// <paramref name="remoteDirectory"/>. Every line is checked first, so a bad line stops the run
+        /// before anything is sent; the list is then streamed to the SDK, so it can be very long.
         /// </summary>
         public async Task<TransferJobResult> UploadItemsAsync(string listFile, string remoteDirectory, CancellationToken cancellationToken)
         {
             string list = RequireLocalFile(listFile);
             DirectoryPath destination = Remote(remoteDirectory);
+            int count = await CheckItemListAsync(list, cancellationToken).ConfigureAwait(false);
             var options = new UploadListOfItemsOptions();
             Configure(options);
 
             ITransferFullPathClient client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
-            Guid jobId = Start("Uploading items from " + list, null, destination);
+            Guid jobId = Start($"Uploading {count} files listed in {list}", null, destination);
             return await client.UploadItemsAsync(jobId, ReadItems(list, cancellationToken), destination, options, _progress, cancellationToken).ConfigureAwait(false);
         }
 
@@ -114,7 +120,7 @@ namespace MyCompany.MyApp.TransferTool.Transfers
 
         public async Task<TransferJobResult> DownloadFileAsync(string remoteFile, string localDirectory, CancellationToken cancellationToken)
         {
-            FilePath source = new FilePath(_settings.ResolveRemotePath(remoteFile));
+            FilePath source = new FilePath(RemotePath(remoteFile));
             DirectoryPath destination = new DirectoryPath(EnsureLocalDirectory(localDirectory));
             var options = new DownloadFileOptions();
             Configure(options);
@@ -166,28 +172,47 @@ namespace MyCompany.MyApp.TransferTool.Transfers
 
         private DirectoryPath Remote(string path)
         {
+            return new DirectoryPath(RemotePath(path));
+        }
+
+        /// <summary>Resolves a remote path to a full UNC path and warns when it is outside the Staging Area.</summary>
+        private string RemotePath(string path)
+        {
             string unc = _settings.ResolveRemotePath(path);
             string warning = _settings.CheckStagingArea(unc);
             if (warning != null)
             {
-                Console.WriteLine("Warning: " + warning);
+                _output.Write(ConsoleColor.Yellow, "Warning: " + warning, toLog: true);
             }
 
-            return new DirectoryPath(unc);
+            return unc;
         }
 
-        private static Guid Start(string what, PathBase source, PathBase destination)
+        private Guid Start(string what, PathBase source, PathBase destination)
         {
+            // Logged before the SDK call, so the job ID is on record even if the transfer throws.
             Guid jobId = Guid.NewGuid();
-            Console.WriteLine($"{what} (job {jobId})");
-            if (source != null) Console.WriteLine($"  from {source}");
-            if (destination != null) Console.WriteLine($"  to   {destination}");
+            _output.Write(ConsoleColor.Gray, $"{what} (job {jobId})", toLog: true);
+            if (source != null) _output.Write(ConsoleColor.Gray, $"  from {source}", toLog: true);
+            if (destination != null) _output.Write(ConsoleColor.Gray, $"  to   {destination}", toLog: true);
             return jobId;
+        }
+
+        private static async Task<int> CheckItemListAsync(string listFile, CancellationToken cancellationToken)
+        {
+            int count = 0;
+            await foreach (TransferEntity _ in ReadItems(listFile, cancellationToken).ConfigureAwait(false))
+            {
+                count++;
+            }
+
+            return count > 0 ? count : throw new InvalidDataException($"{listFile} does not list any files.");
         }
 
         private static async IAsyncEnumerable<TransferEntity> ReadItems(string listFile,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
+            string listFolder = Path.GetDirectoryName(listFile);
             using (var reader = new StreamReader(listFile))
             {
                 string line;
@@ -196,20 +221,39 @@ namespace MyCompany.MyApp.TransferTool.Transfers
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     lineNumber++;
-                    if (string.IsNullOrWhiteSpace(line))
+                    if (!string.IsNullOrWhiteSpace(line))
                     {
-                        continue;
+                        yield return ParseItem(line, listFolder, $"{listFile} line {lineNumber}");
                     }
-
-                    string[] parts = line.Split(';');
-                    if (parts.Length != 2)
-                    {
-                        throw new InvalidDataException($"{listFile} line {lineNumber}: expected 'local path;relative destination path'.");
-                    }
-
-                    yield return new TransferEntity(new FilePath(parts[0].Trim()), new FilePath(parts[1].Trim()));
                 }
             }
+        }
+
+        private static TransferEntity ParseItem(string line, string listFolder, string where)
+        {
+            string[] parts = line.Split(';');
+            if (parts.Length != 2 || parts[0].Trim().Length == 0 || parts[1].Trim().Length == 0)
+            {
+                throw new InvalidDataException($"{where}: expected '<local file>;<destination path>' (paths cannot contain ';').");
+            }
+
+            // The SDK needs an absolute source path. Resolve a relative one against the list file's folder,
+            // not the working directory, so the list means the same thing when a scheduler runs it.
+            string local = Path.GetFullPath(Path.Combine(listFolder, parts[0].Trim()));
+            if (!File.Exists(local))
+            {
+                throw new FileNotFoundException($"{where}: local file not found: {local}", local);
+            }
+
+            // The destination is joined to the remote directory by the SDK, so it must stay relative.
+            string destination = parts[1].Trim().Replace('/', '\\');
+            if (destination.StartsWith("\\", StringComparison.Ordinal) || destination.Contains(":") ||
+                Array.IndexOf(destination.Split('\\'), "..") >= 0)
+            {
+                throw new InvalidDataException($"{where}: the destination '{destination}' must be a relative path such as Custodian1\\mail.pst.");
+            }
+
+            return new TransferEntity(new FilePath(local), new FilePath(destination));
         }
 
         private static string RequireLocalDirectory(string path)

@@ -17,6 +17,11 @@ namespace MyCompany.MyApp.TransferTool.Progress
     /// </summary>
     public sealed class TransferProgress : IDisposable
     {
+        // Process exit codes. The usage text in Program.cs describes them to whoever runs the tool.
+        public const int ExitSuccess = 0;
+        public const int ExitFailed = 1;
+        public const int ExitFinishedWithProblems = 2;
+
         private static readonly TimeSpan StatisticsInterval = TimeSpan.FromSeconds(5);
 
         private readonly bool _verbose;
@@ -77,17 +82,13 @@ namespace MyCompany.MyApp.TransferTool.Progress
             }
         }
 
-        /// <summary>
-        /// Prints the summary and returns the process exit code:
-        /// 0  the job completed and no file failed (files skipped because they already existed are fine),
-        /// 2  the job finished but some files failed or were skipped for another reason,
-        /// 1  the job failed or was cancelled.
-        /// </summary>
+        /// <summary>Prints the summary and returns the process exit code (one of the Exit constants above).</summary>
         public int PrintResult(TransferJobResult result)
         {
             bool finished = result.State is TransferJobCompleted || result.State is TransferJobCompletedWithWarnings;
+            // Files skipped because they already exist at the destination do not count against a clean run.
             bool clean = result.State is TransferJobCompleted && result.TotalFilesFailed == 0 && Interlocked.Read(ref _otherSkips) == 0;
-            int exitCode = clean ? 0 : finished ? 2 : 1;
+            int exitCode = clean ? ExitSuccess : finished ? ExitFinishedWithProblems : ExitFailed;
 
             string summary = string.Join(Environment.NewLine, new[]
             {

@@ -270,25 +270,49 @@ Console.WriteLine(result.IsSuccess ? $"Average transfer rate: {result.AverageTra
 For a scheduled task, service or pipeline:
 
 - **Credentials.** The task runs in its own session, so variables set with `$env:` in a terminal are not
-  there. Give the task's account the variables (for example user-level variables set while signed in as
-  that account: `[Environment]::SetEnvironmentVariable("RELATIVITY_CLIENT_SECRET", "<secret>", "User")`),
-  or load them from a secret store (Azure Key Vault, Windows Credential Manager, your CI's secret
-  variables, a systemd `EnvironmentFile` readable only by the service account). Never put the secret in
-  the task's arguments: command lines are visible to other processes and in the Task Scheduler UI.
+  there. Load the secret from a secret store when the task starts and put it in the process environment
+  only for that run. Never put it in the task's arguments: command lines are visible to other processes
+  and in the Task Scheduler UI.
+  - **Windows Task Scheduler:** have the task run a small PowerShell wrapper that reads an encrypted
+    credential file and then starts the tool. Create the file once, signed in as the task's account
+    (`Export-Clixml` encrypts the secret with Windows DPAPI, so only that account on that machine can
+    read it back):
+    ```powershell
+    # Once, as the task's account: user name = client ID, password = client secret
+    Get-Credential -Message "Relativity OAuth2 client" | Export-Clixml C:\TransferTool\relativity-client.xml
+
+    # run-transfer.ps1, the script the task runs
+    $env:RELATIVITY_INSTANCE_URL = "https://yourtenant.relativity.one"
+    $env:RELATIVITY_FILESHARE_ROOT = "\\files.t001.ctus000001.r1.kcura.com\T001"
+    $client = Import-Clixml C:\TransferTool\relativity-client.xml
+    $env:RELATIVITY_CLIENT_ID = $client.UserName
+    $env:RELATIVITY_CLIENT_SECRET = $client.GetNetworkCredential().Password
+    & C:\TransferTool\MyCompany.MyApp.TransferTool.exe upload-directory D:\Exports\Today StructuredData\Nightly --log-file C:\TransferTool\logs\nightly.log --quiet
+    exit $LASTEXITCODE
+    ```
+  - **Azure VMs and pipelines:** Azure Key Vault (read with a managed identity), or the pipeline's secret
+    variables mapped into the step's environment.
+  - **Linux services:** a systemd `EnvironmentFile` owned by the service account with mode 0600, or
+    systemd credentials (`LoadCredential=`).
+  - **Fallback only:** a user-level environment variable for the task's account. It is stored unencrypted
+    in that account's profile (on Windows, the registry), where any process running as that account or an
+    administrator can read it. If you use it, set it from a hidden prompt so the secret stays out of
+    PowerShell history:
+    `[Environment]::SetEnvironmentVariable("RELATIVITY_CLIENT_SECRET", [System.Net.NetworkCredential]::new("", (Read-Host "Client secret" -AsSecureString)).Password, "User")`
 - **Paths.** Pass absolute local paths. A scheduled task does not start in the folder you expect, and
   relative paths are resolved against wherever it does start.
-- **Output.** Use `--log-file <absolute path>` and `--quiet`. The log gets every failed and skipped file
-  with its reason, any error chain, and the summary, flushed line by line. It is the only record of which
-  files did not move.
-- **Exit codes.** 0 completed with no failed files, 2 finished but some files failed or were skipped for a
-  reason other than "already exists", 1 failed, cancelled, or could not start. Alert on anything but 0.
+- **Output.** Use `--log-file <absolute path>` and `--quiet`. The log gets the job ID (before the transfer
+  starts), every failed and skipped file with its reason, any error chain, and the summary, flushed line
+  by line. It is the only record of which files did not move.
+- **Exit codes.** Alert on anything but 0. What each code means is in SKILL.md, Step 7.
 - **Files that already exist.** By default they are skipped (and counted, without affecting the exit
   code). Decide what a recurring run should do:
   - send each run to its own folder, such as `StructuredData\Nightly\2026-12-08`, so nothing collides
     (the simplest option, and later steps can find each batch);
   - pass `--overwrite` to replace everything that exists;
   - or implement `IFileOverwritingPolicy` (section 2) to replace only some files.
-- Log the job ID (`TransferJobResult.CorrelationId`) for every run; Relativity Support asks for it.
+- Log the job ID for every run, before calling the SDK, so it is on record even if the call throws;
+  Relativity Support asks for it. It is the `Guid` you pass in, and `TransferJobResult.CorrelationId` after.
 - Use one `ClientCredentialsAuthenticationProvider` per process so the token is reused between transfers.
 - If you host the SDK in an app that registers services by scanning assemblies, exclude the SDK's
   assemblies (see "Known build and runtime quirks" in `sdk-api.md`).

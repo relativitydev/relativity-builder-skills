@@ -113,12 +113,13 @@ progress handler; the full form is shown. `transferJobId` is a new `Guid` per tr
 | Type | Holds |
 |---|---|
 | `DirectoryPath(string)`, `FilePath(string)` | Local absolute paths, or UNC paths on the Relativity aiR fileshare |
-| `TransferEntity(PathBase Source, PathBase RelativeDestination)` | One item for `UploadItemsAsync` |
+| `TransferEntity(PathBase Source, PathBase RelativeDestination)` | One item for `UploadItemsAsync`: `Source` is an absolute local file; `RelativeDestination` is a relative path that includes the file name (`file.txt` or `folder1\file.txt`) and is joined to the destination root |
 | `CloudLocation(string)` | An Azure SAS URL used as the source of a cloud upload |
 | `FileshareHost(string)` | `\\server` only, with no share or folder segments (throughput check) |
 
 `InvalidPathException` is thrown for paths that are not well formed (extra or trailing slashes),
-contain characters the SDK does not support, or are not absolute.
+contain characters the SDK does not support, or are not absolute where an absolute path is needed (every
+path except `TransferEntity.RelativeDestination`).
 
 ## Options (`Relativity.Transfer.SDK.Interfaces.Options`)
 
