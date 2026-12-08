@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Console app that moves files to and from Relativity aiR fileshares with the Transfer SDK.
+         The SDK targets netstandard2.0, so this also builds for net8.0 or net48 if you must
+         match an existing application; net10.0 is the current long-term support release. -->
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>MyCompany.MyApp.TransferTool</RootNamespace>
+    <AssemblyName>MyCompany.MyApp.TransferTool</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Always use the latest version from nuget.org. Relativity has retired older SDK versions,
+         and they stop working against Relativity aiR. -->
+    <PackageReference Include="Relativity.Transfer.SDK" Version="4.11.1" />
+    <!-- The SDK's Azure Storage dependencies bring Newtonsoft.Json 10.0.2, which has a high severity
+         advisory (GHSA-5crp-9r3c-p9vr, fixed in 13.0.1). Relativity's own samples pin 13.0.3 too. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>
